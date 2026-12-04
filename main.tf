@@ -25,3 +25,69 @@ resource "aws_cloudwatch_log_resource_policy" "this" {
   policy_name     = each.value.policy_name
   policy_document = local.resource_policy_documents[each.key]
 }
+
+# Metric filters sobre log groups del módulo (log_group_key) o externos (log_group_name)
+resource "aws_cloudwatch_log_metric_filter" "this" {
+  provider = aws.project
+  for_each = var.metric_filter_config
+
+  name           = local.metric_filter_names[each.key]
+  log_group_name = each.value.log_group_key != null ? aws_cloudwatch_log_group.this[each.value.log_group_key].name : each.value.log_group_name
+  pattern        = each.value.pattern
+
+  metric_transformation {
+    name          = each.value.metric_transformation.name
+    namespace     = each.value.metric_transformation.namespace
+    value         = each.value.metric_transformation.value
+    default_value = each.value.metric_transformation.default_value
+    unit          = each.value.metric_transformation.unit
+    dimensions    = each.value.metric_transformation.dimensions
+  }
+}
+
+# Log delivery v2: fuente -> entrega -> destino
+resource "aws_cloudwatch_log_delivery_source" "this" {
+  provider = aws.project
+  for_each = var.log_delivery_source_config
+
+  name         = local.log_delivery_source_names[each.key]
+  log_type     = each.value.log_type
+  resource_arn = each.value.resource_arn
+
+  tags = merge(
+    { Name = local.log_delivery_source_names[each.key] },
+    each.value.additional_tags
+  )
+}
+
+resource "aws_cloudwatch_log_delivery_destination" "this" {
+  provider = aws.project
+  for_each = var.log_delivery_destination_config
+
+  name          = local.log_delivery_destination_names[each.key]
+  output_format = each.value.output_format
+
+  delivery_destination_configuration {
+    destination_resource_arn = each.value.destination_resource_arn
+  }
+
+  tags = merge(
+    { Name = local.log_delivery_destination_names[each.key] },
+    each.value.additional_tags
+  )
+}
+
+resource "aws_cloudwatch_log_delivery" "this" {
+  provider = aws.project
+  for_each = var.log_delivery_config
+
+  delivery_source_name     = aws_cloudwatch_log_delivery_source.this[each.value.delivery_source_key].name
+  delivery_destination_arn = aws_cloudwatch_log_delivery_destination.this[each.value.delivery_destination_key].arn
+  field_delimiter          = each.value.field_delimiter
+  record_fields            = each.value.record_fields
+
+  tags = merge(
+    { Name = "${local.governance_prefix}-delivery-${each.key}" },
+    each.value.additional_tags
+  )
+}

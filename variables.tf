@@ -6,21 +6,21 @@
 
 variable "client" {
   type        = string
-  description = "Nombre del cliente (minúsculas y números, máximo 10 caracteres)"
+  description = "Nombre del cliente (minúsculas, números y guiones; sin guion al inicio ni al final; máximo 10 caracteres)"
 
   validation {
-    condition     = can(regex("^[a-z0-9]{1,10}$", var.client))
-    error_message = "client debe ser alfanumérico en minúsculas, de 1 a 10 caracteres."
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,8}[a-z0-9])?$", var.client))
+    error_message = "client debe tener minúsculas, números y guiones (sin guion al inicio ni al final), de 1 a 10 caracteres."
   }
 }
 
 variable "project" {
   type        = string
-  description = "Nombre del proyecto (minúsculas y números, máximo 15 caracteres)"
+  description = "Nombre del proyecto (minúsculas, números y guiones; sin guion al inicio ni al final; máximo 15 caracteres)"
 
   validation {
-    condition     = can(regex("^[a-z0-9]{1,15}$", var.project))
-    error_message = "project debe ser alfanumérico en minúsculas, de 1 a 15 caracteres."
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]{0,13}[a-z0-9])?$", var.project))
+    error_message = "project debe tener minúsculas, números y guiones (sin guion al inicio ni al final), de 1 a 15 caracteres."
   }
 }
 
@@ -137,5 +137,129 @@ variable "resource_policy_config" {
       length(p.service_principals) > 0 && length(p.log_group_keys) > 0
     ])
     error_message = "service_principals y log_group_keys no pueden estar vacíos."
+  }
+}
+
+###########################################
+########## Metric filters #################
+###########################################
+
+variable "metric_filter_config" {
+  type = map(object({
+    name_override  = optional(string, "")
+    log_group_key  = optional(string, null)
+    log_group_name = optional(string, null)
+    pattern        = string
+    metric_transformation = object({
+      name          = string
+      namespace     = string
+      value         = string
+      default_value = optional(string, null)
+      unit          = optional(string, null)
+      dimensions    = optional(map(string), null)
+    })
+  }))
+  default     = {}
+  description = <<EOF
+    Mapa de metric filters a crear. La clave identifica el filtro dentro del módulo.
+
+    - name_override: (opcional) nombre exacto del filtro. Si no se indica: <cliente>-<proyecto>-<entorno>-mf-<clave>.
+    - log_group_key: clave de log_group_config sobre la que aplica el filtro (log group creado por este módulo).
+    - log_group_name: nombre de un log group externo al módulo (ej. /aws/lambda/mi-funcion). Use log_group_key o log_group_name, no ambos.
+    - pattern: patrón de filtro de CloudWatch Logs.
+    - metric_transformation: métrica que se publica (name, namespace, value) con default_value, unit y dimensions opcionales.
+      default_value y dimensions no se pueden combinar.
+  EOF
+
+  validation {
+    condition = alltrue([
+      for k, v in var.metric_filter_config :
+      (v.log_group_key != null) != (v.log_group_name != null)
+    ])
+    error_message = "Cada metric filter debe indicar log_group_key o log_group_name (uno solo)."
+  }
+
+  validation {
+    condition = alltrue([
+      for k, v in var.metric_filter_config :
+      v.log_group_key == null ? true : contains(keys(var.log_group_config), v.log_group_key)
+    ])
+    error_message = "log_group_key debe existir como clave en log_group_config."
+  }
+
+  validation {
+    condition = alltrue([
+      for k, v in var.metric_filter_config :
+      !(v.metric_transformation.default_value != null && v.metric_transformation.dimensions != null)
+    ])
+    error_message = "metric_transformation no admite default_value y dimensions a la vez."
+  }
+}
+
+###########################################
+########## Log delivery (v2) ##############
+###########################################
+
+variable "log_delivery_source_config" {
+  type = map(object({
+    name_override   = optional(string, "")
+    log_type        = string
+    resource_arn    = string
+    additional_tags = optional(map(string), {})
+  }))
+  default     = {}
+  description = <<EOF
+    Mapa de delivery sources de CloudWatch Logs (log delivery v2) a crear. La clave identifica la fuente dentro del módulo.
+
+    - name_override: (opcional) nombre exacto. Si no se indica: <cliente>-<proyecto>-<entorno>-ds-<clave>.
+    - log_type: tipo de log que emite el recurso (ej. ACCESS_LOGS, WAF_LOGS).
+    - resource_arn: ARN del recurso que emite los logs.
+    - additional_tags: (opcional) tags adicionales.
+  EOF
+}
+
+variable "log_delivery_destination_config" {
+  type = map(object({
+    name_override            = optional(string, "")
+    output_format            = optional(string, null)
+    destination_resource_arn = string
+    additional_tags          = optional(map(string), {})
+  }))
+  default     = {}
+  description = <<EOF
+    Mapa de delivery destinations de CloudWatch Logs (log delivery v2) a crear. La clave identifica el destino dentro del módulo.
+
+    - name_override: (opcional) nombre exacto. Si no se indica: <cliente>-<proyecto>-<entorno>-dd-<clave>.
+    - output_format: (opcional) formato de salida (json, plain, w3c, raw, parquet).
+    - destination_resource_arn: ARN del destino (log group, bucket S3 con prefijo opcional o stream de Firehose).
+    - additional_tags: (opcional) tags adicionales.
+  EOF
+}
+
+variable "log_delivery_config" {
+  type = map(object({
+    delivery_source_key      = string
+    delivery_destination_key = string
+    field_delimiter          = optional(string, null)
+    record_fields            = optional(list(string), null)
+    additional_tags          = optional(map(string), {})
+  }))
+  default     = {}
+  description = <<EOF
+    Mapa de deliveries que conectan una fuente con un destino. La clave identifica la entrega dentro del módulo.
+
+    - delivery_source_key: clave de log_delivery_source_config.
+    - delivery_destination_key: clave de log_delivery_destination_config.
+    - field_delimiter: (opcional) delimitador de campos.
+    - record_fields: (opcional) lista de campos a entregar. Si no se indica, se usan los predeterminados del servicio.
+    - additional_tags: (opcional) tags adicionales.
+  EOF
+
+  validation {
+    condition = alltrue([
+      for k, v in var.log_delivery_config :
+      contains(keys(var.log_delivery_source_config), v.delivery_source_key) && contains(keys(var.log_delivery_destination_config), v.delivery_destination_key)
+    ])
+    error_message = "delivery_source_key y delivery_destination_key deben existir en log_delivery_source_config y log_delivery_destination_config."
   }
 }

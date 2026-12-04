@@ -9,6 +9,25 @@ locals {
     )
   }
 
+  # Nombres finales de metric filters y recursos de log delivery: override exacto, o <cliente-proyecto-entorno>-<sufijo>-<clave>
+  metric_filter_names = {
+    for key, cfg in var.metric_filter_config : key => (
+      cfg.name_override != "" ? cfg.name_override : "${local.governance_prefix}-mf-${key}"
+    )
+  }
+
+  log_delivery_source_names = {
+    for key, cfg in var.log_delivery_source_config : key => (
+      cfg.name_override != "" ? cfg.name_override : "${local.governance_prefix}-ds-${key}"
+    )
+  }
+
+  log_delivery_destination_names = {
+    for key, cfg in var.log_delivery_destination_config : key => (
+      cfg.name_override != "" ? cfg.name_override : "${local.governance_prefix}-dd-${key}"
+    )
+  }
+
   # Política de recursos por clave. La condición solo se agrega si se indicaron cuentas o ARN de origen.
   resource_policy_documents = {
     for key, pol in var.resource_policy_config : key => jsonencode({
