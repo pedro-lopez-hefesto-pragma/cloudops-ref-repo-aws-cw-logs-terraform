@@ -300,3 +300,48 @@ run "project_punto" {
 
   expect_failures = [var.project]
 }
+
+run "project_solo_guion" {
+  command = plan
+
+  providers = {
+    aws.project = aws
+  }
+
+  variables {
+    client  = "pragma"
+    project = "-"
+  }
+
+  expect_failures = [var.project]
+}
+
+run "project_vacio" {
+  command = plan
+
+  providers = {
+    aws.project = aws
+  }
+
+  variables {
+    client  = "pragma"
+    project = ""
+  }
+
+  expect_failures = [var.project]
+}
+
+run "client_mayusculas" {
+  command = plan
+
+  providers = {
+    aws.project = aws
+  }
+
+  variables {
+    client  = "Pragma"
+    project = "sopp"
+  }
+
+  expect_failures = [var.client]
+}
